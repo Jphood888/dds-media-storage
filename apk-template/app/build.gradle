@@ -1,23 +1,42 @@
 plugins { id 'com.android.application' }
+
+def pAppId = (project.findProperty('appId') ?: 'ng.dds.app').toString()
+def pVName = (project.findProperty('vName') ?: '1.0.0').toString()
+def pVCode = Integer.parseInt((project.findProperty('vCode') ?: '1').toString())
+def ksFile = (System.getenv('KS_FILE') ?: '/tmp/dds.jks').toString()
+def ksPass = (System.getenv('KS_PASS') ?: 'x').toString()
+def ksAlias = (System.getenv('KS_ALIAS') ?: 'dds').toString()
+
 android {
   namespace 'ng.dds.shell'
   compileSdk 34
   defaultConfig {
-    applicationId project.findProperty('appId') ?: 'ng.dds.app'
+    applicationId pAppId
     minSdk 23
     targetSdk 34
-    versionCode (project.findProperty('vCode') ?: '1').toInteger()
-    versionName project.findProperty('vName') ?: '1.0.0'
+    versionCode pVCode
+    versionName pVName
   }
   signingConfigs {
     rel {
-      storeFile file(System.getenv('KS_FILE') ?: '/tmp/dds.jks')
-      storePassword System.getenv('KS_PASS') ?: 'x'
-      keyAlias System.getenv('KS_ALIAS') ?: 'dds'
-      keyPassword System.getenv('KS_PASS') ?: 'x'
+      storeFile file(ksFile)
+      storePassword ksPass
+      keyAlias ksAlias
+      keyPassword ksPass
     }
   }
-  buildTypes { release { minifyEnabled false; signingConfig signingConfigs.rel } }
-  lint { abortOnError false; checkReleaseBuilds false }
-  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+  buildTypes {
+    release {
+      minifyEnabled false
+      signingConfig signingConfigs.rel
+    }
+  }
+  lint {
+    abortOnError false
+    checkReleaseBuilds false
+  }
+  compileOptions {
+    sourceCompatibility JavaVersion.VERSION_17
+    targetCompatibility JavaVersion.VERSION_17
+  }
 }
