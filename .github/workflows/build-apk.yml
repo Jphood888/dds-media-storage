@@ -1,0 +1,53 @@
+name: Build APK
+run-name: Build ${{ inputs.build_id }}
+on:
+  workflow_dispatch:
+    inputs:
+      build_id:
+        description: "Build id"
+        required: true
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      BUILD_ID: ${{ inputs.build_id }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v3
+        with: { gradle-version: '8.5' }
+      - run: pip install pillow
+      - name: Make project from payload
+        run: python3 apk-template/make.py "apk-builds/${BUILD_ID}/payload.json" apk-template
+      - name: Signing key
+        run: |
+          if [ -n "${{ secrets.ANDROID_KEYSTORE_B64 }}" ]; then
+            echo "${{ secrets.ANDROID_KEYSTORE_B64 }}" | base64 -d > /tmp/dds.jks
+            echo "KS_PASS=${{ secrets.ANDROID_KEYSTORE_PASSWORD }}" >> $GITHUB_ENV
+            echo "KS_ALIAS=${{ secrets.ANDROID_KEY_ALIAS }}" >> $GITHUB_ENV
+          else
+            keytool -genkeypair -v -keystore /tmp/dds.jks -storepass ddsbuild123 -keypass ddsbuild123 -alias dds -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=DDS App, O=DDS, C=NG"
+            echo "KS_PASS=ddsbuild123" >> $GITHUB_ENV
+            echo "KS_ALIAS=dds" >> $GITHUB_ENV
+          fi
+          echo "KS_FILE=/tmp/dds.jks" >> $GITHUB_ENV
+      - name: Build
+        working-directory: apk-template
+        run: gradle --no-daemon assembleRelease $(python3 -c "import json;c=json.load(open('config.json'));print('-PappId=%s -PvName=%s -PvCode=%s'%(c['appId'],c['versionName'],c['versionCode']))")
+      - name: Publish release
+        run: |
+          APK=$(ls apk-template/app/build/outputs/apk/release/*.apk | head -1)
+          cp "$APK" "/tmp/app-${BUILD_ID}.apk"
+          gh release create "apk-${BUILD_ID}" "/tmp/app-${BUILD_ID}.apk" --title "APK ${BUILD_ID}" --notes "Built by DDS Codelab" --latest=false
+      - name: Clean up payload
+        run: |
+          git config user.name dds-bot; git config user.email bot@darkdigitalspace.com.ng
+          git pull --rebase origin ${{ github.ref_name }} || true
+          git rm -rq "apk-builds/${BUILD_ID}" || true
+          git commit -m "clean ${BUILD_ID}" || true
+          git push || true
