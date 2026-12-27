@@ -81,10 +81,36 @@ if icon is None:
     icon = Image.new('RGBA', (512, 512), brand)
     from PIL import ImageDraw
     d = ImageDraw.Draw(icon); d.ellipse((136, 136, 376, 376), fill=(255, 255, 255, 255))
+from PIL import ImageDraw
+w0, h0 = icon.size; sq = min(w0, h0)
+icon = icon.crop(((w0 - sq) // 2, (h0 - sq) // 2, (w0 - sq) // 2 + sq, (h0 - sq) // 2 + sq))
+shape = (cfg.get('icon-shape') or 'rounded').lower()
+def masked(img, size, kind):
+    im = img.resize((size, size), Image.LANCZOS)
+    if kind == 'square': return im
+    mk = Image.new('L', (size * 4, size * 4), 0); dr = ImageDraw.Draw(mk)
+    if kind == 'round': dr.ellipse((0, 0, size * 4 - 1, size * 4 - 1), fill=255)
+    else: dr.rounded_rectangle((0, 0, size * 4 - 1, size * 4 - 1), radius=int(size * 4 * 0.22), fill=255)
+    mk = mk.resize((size, size), Image.LANCZOS)
+    out = Image.new('RGBA', (size, size), (0, 0, 0, 0)); out.paste(im, (0, 0), mk); return out
 sizes = {'mdpi': 48, 'hdpi': 72, 'xhdpi': 96, 'xxhdpi': 144, 'xxxhdpi': 192}
 for dn, sz in sizes.items():
     d = os.path.join(res, 'mipmap-' + dn); os.makedirs(d, exist_ok=True)
-    icon.resize((sz, sz), Image.LANCZOS).save(os.path.join(d, 'ic_launcher.png'))
+    masked(icon, sz, shape if shape in ('square', 'round', 'rounded') else 'rounded').save(os.path.join(d, 'ic_launcher.png'))
+    masked(icon, sz, 'round').save(os.path.join(d, 'ic_launcher_round.png'))
+# adaptive icon (Android 8+): picture on a background colour so it never looks small or boxed
+def avg_edge(img):
+    t = img.convert('RGBA').resize((16, 16), Image.BILINEAR); px = []
+    for i in range(16):
+        for j in (0, 15): px.append(t.getpixel((i, j))); px.append(t.getpixel((j, i)))
+    px = [p for p in px if p[3] > 40] or [(255, 255, 255, 255)]
+    return '#%02x%02x%02x' % tuple(sum(p[k] for p in px) // len(px) for k in range(3))
+icon_bg = color(cfg.get('icon-background'), avg_edge(icon))
+fg = Image.new('RGBA', (432, 432), (0, 0, 0, 0)); inner = icon.resize((330, 330), Image.LANCZOS); fg.paste(inner, (51, 51), inner)
+d = os.path.join(res, 'mipmap-xxxhdpi'); fg.save(os.path.join(d, 'ic_launcher_foreground.png'))
+ad = os.path.join(res, 'mipmap-anydpi-v26'); os.makedirs(ad, exist_ok=True)
+xml = '<?xml version="1.0" encoding="utf-8"?><adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android"><background android:drawable="@color/icon_bg"/><foreground android:drawable="@mipmap/ic_launcher_foreground"/></adaptive-icon>'
+for nm in ('ic_launcher.xml', 'ic_launcher_round.xml'): open(os.path.join(ad, nm), 'w').write(xml)
 spl = load_img('assets/splash.png') or load_img('splash.png')
 has_splash = False
 if spl is not None:
@@ -95,7 +121,7 @@ else:
 
 os.makedirs(os.path.join(res, 'values'), exist_ok=True)
 open(os.path.join(res, 'values/strings.xml'), 'w', encoding='utf-8').write('<resources><string name="app_name">%s</string></resources>' % name)
-open(os.path.join(res, 'values/colors.xml'), 'w').write('<resources><color name="brand">%s</color><color name="bg">%s</color></resources>' % (brand, bg))
+open(os.path.join(res, 'values/colors.xml'), 'w').write('<resources><color name="brand">%s</color><color name="bg">%s</color><color name="icon_bg">%s</color></resources>' % (brand, bg, icon_bg))
 
 perms = []
 def yes(k, dflt=False):
@@ -111,6 +137,15 @@ m = re.sub(r'<!--PERMS-->.*?(?=\n  <application)', '<!--PERMS-->' + ''.join('\n 
 m = re.sub(r'android:screenOrientation="[a-zA-Z]*"', 'android:screenOrientation="%s"' % orient, m)
 open(mp, 'w', encoding='utf-8').write(m)
 
-json.dump({'startUrl': start, 'background': bg, 'fullscreen': full, 'splash': 'splash.png' if has_splash else ''}, open(os.path.join(assets, 'config.json'), 'w'))
+def yn(k, d):
+    v = cfg.get(k)
+    return d if v is None else v.strip().lower() in ('yes', 'true', '1', 'on')
+try: secs = max(0.5, min(8.0, float(cfg.get('splash-seconds') or 1.5)))
+except Exception: secs = 1.5
+sbc = color(cfg.get('statusbar-color'), brand)
+json.dump({'startUrl': start, 'background': bg, 'brand': brand, 'fullscreen': full, 'splash': 'splash.png' if has_splash else '',
+           'splashColor': color(cfg.get('splash-color'), bg), 'splashMs': int(secs * 1000), 'splashLoader': yn('splash-loader', True),
+           'loadingBar': yn('loading-bar', True), 'statusbarColor': sbc, 'statusbarDark': (cfg.get('statusbar-icons') or '').lower() == 'dark'},
+          open(os.path.join(assets, 'config.json'), 'w'))
 json.dump({'appId': pkg, 'versionName': vname, 'versionCode': vcode}, open(os.path.join(tpl, 'config.json'), 'w'))
 print('made', pkg, vname, vcode)
