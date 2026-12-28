@@ -116,8 +116,9 @@ has_splash = False
 if spl is not None:
     spl.thumbnail((900, 900)); spl.save(os.path.join(assets, 'splash.png')); has_splash = True
 else:
-    try: os.remove(os.path.join(assets, 'splash.png'))
-    except OSError: pass
+    # no splash picture uploaded: show the app icon in the middle, like other apps
+    canvas = Image.new('RGBA', (900, 900), (0, 0, 0, 0)); ic = masked(icon, 360, shape if shape in ('square', 'round', 'rounded') else 'rounded')
+    canvas.paste(ic, (270, 270), ic); canvas.save(os.path.join(assets, 'splash.png')); has_splash = True
 
 os.makedirs(os.path.join(res, 'values'), exist_ok=True)
 open(os.path.join(res, 'values/strings.xml'), 'w', encoding='utf-8').write('<resources><string name="app_name">%s</string></resources>' % name)
@@ -129,7 +130,7 @@ def yes(k, dflt=False):
     return dflt if v is None else v.lower() in ('yes', 'true', '1')
 if yes('permission-camera'): perms.append('CAMERA')
 if yes('permission-microphone'): perms.append('RECORD_AUDIO'); perms.append('MODIFY_AUDIO_SETTINGS')
-if yes('permission-location'): perms += ['ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION']
+if yes('permission-location') or yes('require-location'): perms += ['ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION']
 if yes('permission-notifications'): perms.append('POST_NOTIFICATIONS')
 mp = os.path.join(main, 'AndroidManifest.xml')
 m = open(mp, encoding='utf-8').read()
@@ -143,9 +144,26 @@ def yn(k, d):
 try: secs = max(0.5, min(8.0, float(cfg.get('splash-seconds') or 1.5)))
 except Exception: secs = 1.5
 sbc = color(cfg.get('statusbar-color'), brand)
-json.dump({'startUrl': start, 'background': bg, 'brand': brand, 'fullscreen': full, 'splash': 'splash.png' if has_splash else '',
-           'splashColor': color(cfg.get('splash-color'), bg), 'splashMs': int(secs * 1000), 'splashLoader': yn('splash-loader', True),
-           'loadingBar': yn('loading-bar', True), 'statusbarColor': sbc, 'statusbarDark': (cfg.get('statusbar-icons') or '').lower() == 'dark'},
-          open(os.path.join(assets, 'config.json'), 'w'))
+def word(k, allowed, d):
+    v = (cfg.get(k) or '').strip().lower()
+    return v if v in allowed else d
+def num(k, lo, hi, d):
+    try: return max(lo, min(hi, float(cfg.get(k) or d)))
+    except Exception: return d
+def text(k, d):
+    v = re.sub(r'[<>"\\]', '', (cfg.get(k) or '').strip())[:120]
+    return v or d
+conf = {'startUrl': start, 'background': bg, 'brand': brand, 'fullscreen': full, 'splash': 'splash.png' if has_splash else '',
+        'splashColor': color(cfg.get('splash-color'), bg), 'splashMs': int(secs * 1000), 'splashLoader': yn('splash-loader', False),
+        'loadingBar': yn('loading-bar', True), 'statusbarColor': sbc, 'statusbarDark': (cfg.get('statusbar-icons') or '').lower() == 'dark',
+        'backButton': word('back-button', ('history', 'home', 'exit'), 'history'),
+        'exitOnBack': word('exit-on-back', ('once', 'twice'), 'twice'),
+        'exitMessage': text('exit-message', 'Press back again to exit'),
+        'exitMs': int(num('exit-seconds', 1, 6, 2) * 1000),
+        'requireInternet': yn('require-internet', bool(start)), 'requireWifi': yn('require-wifi', False), 'requireLocation': yn('require-location', False),
+        'offlineTitle': text('offline-title', 'No internet'), 'offlineMessage': text('offline-message', 'Connect to the internet to continue. This app will open by itself when you are back online.'),
+        'notifications': yn('permission-notifications', False), 'keepScreenOn': yn('keep-screen-on', False), 'zoom': yn('zoom', False),
+        'textZoom': int(num('text-size', 50, 200, 100)), 'userAgent': text('user-agent', ''), 'openLinks': word('open-links', ('inside', 'browser'), 'inside')}
+json.dump(conf, open(os.path.join(assets, 'config.json'), 'w'))
 json.dump({'appId': pkg, 'versionName': vname, 'versionCode': vcode}, open(os.path.join(tpl, 'config.json'), 'w'))
 print('made', pkg, vname, vcode)
